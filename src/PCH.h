@@ -29,6 +29,7 @@ namespace editorID = clib_util::editorID;
 
 using namespace std::literals;
 using namespace REX::STR::literals;
+using namespace RE::literals;
 
 // for visting variants
 template <class... Ts>
