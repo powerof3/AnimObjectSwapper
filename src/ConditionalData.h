@@ -58,8 +58,7 @@ namespace AnimObjectSwap
 		explicit ConditionalInput(RE::Actor* a_actor) :
 			actor(a_actor),
 			actorbase(a_actor->GetActorBase()),
-			currentCell(a_actor->GetParentCell()),
-			currentLocation(a_actor->GetCurrentLocation())
+			currentCell(a_actor->GetParentCell())
 		{}
 
 		[[nodiscard]] bool IsValid(RE::TESForm* a_form) const;
@@ -81,14 +80,15 @@ namespace AnimObjectSwap
 			{}
 
 			const std::string& get_editorID() const;
-			bool               contains(const std::string& a_str) const { return REX::STR::ICONTAINS(get_editorID(), a_str); }
-			bool               operator==(const std::string& a_str) const { return REX::STR::IEQUALS(get_editorID(), a_str); }
+			bool               contains(std::string_view a_str) const { return REX::STR::ICONTAINS(get_editorID(), a_str); }
+			bool               operator==(std::string_view a_str) const { return REX::STR::IEQUALS(get_editorID(), a_str); }
 			bool               operator==(const RE::TESForm* a_form) const { return npc == a_form; }
 
 			RE::TESNPC*                        npc{};
 			mutable std::optional<std::string> editorID{};
 		};
 
+		[[nodiscard]] RE::BGSLocation*                GetCurrentLocation() const;
 		[[nodiscard]] const Set<RE::TESBoundObject*>& GetInventory() const;
 		[[nodiscard]] const std::vector<NPC>&         GetActorBases() const;
 
@@ -96,8 +96,8 @@ namespace AnimObjectSwap
 		RE::Actor*         actor;
 		RE::TESNPC*        actorbase;
 		RE::TESObjectCELL* currentCell;
-		RE::BGSLocation*   currentLocation;
 
+		mutable std::optional<RE::BGSLocation*>         location{};
 		mutable std::optional<Set<RE::TESBoundObject*>> inventory{};
 		mutable std::vector<NPC>                        actorbases{};
 	};

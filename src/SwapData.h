@@ -5,7 +5,7 @@
 
 namespace AnimObjectSwap
 {
-	using ConfigPath = std::shared_ptr<std::string>;
+	using SwapTargets = std::variant<RE::TESObjectANIO*, std::vector<RE::TESObjectANIO*>>;
 
 	class SwapAnioData
 	{
@@ -14,26 +14,26 @@ namespace AnimObjectSwap
 		{
 			[[nodiscard]] std::uint64_t GenerateHash() const;
 
-			RNGParams   chance;
-			std::string record;
-			ConfigPath  path;
+			RNGParams          chance;
+			const std::string& record;
 		};
 
 		SwapAnioData() = delete;
-		SwapAnioData(FormIDOrSet a_id, const Input& a_input);
+		SwapAnioData(const FormIDOrSet& a_id, const Input& a_input);
+		SwapAnioData(const SwapAnioData& a_other, RE::FormID a_id);
 
-		RE::TESObjectANIO* GetSwapAnio(const RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject) const;
-		static void        GetForms(const ConfigPath& a_path, const std::string& a_str, std::function<void(RE::FormID, SwapAnioData&)> a_func);
+		[[nodiscard]] RE::TESObjectANIO* GetSwapAnio(const RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject) const;
+		static void                      GetForms(const std::string& a_str, std::function<void(RE::FormID, SwapAnioData&&)> a_func);
 
 		// members
-		FormIDOrSet   formIDSet{};
+		SwapTargets   targets{};
 		RNGParams     chance{};
 		std::uint64_t entryHash{ 0 };
 		std::uint32_t fileIndex{ 0 };
+		std::uint32_t recordIndex{ 0 }; // used for logging conflicts
 
-		// used for logging conflicts
-		std::string record{};
-		ConfigPath  path{};
+	private:
+		static SwapTargets make_targets(const FormIDOrSet& a_id);
 	};
 
 	using SwapAnioDataVec = std::vector<SwapAnioData>;

@@ -6,42 +6,60 @@ namespace AnimObjectSwap
 	{
 		std::uint64_t seed = 0;
 		boost::hash_combine(seed, record);
-		if (path) {
-			boost::hash_combine(seed, *path);
-		}
 		return seed;
 	}
 
-	SwapAnioData::SwapAnioData(FormIDOrSet a_id, const Input& a_input) :
-		formIDSet(std::move(a_id)),
+	SwapTargets SwapAnioData::make_targets(const FormIDOrSet& a_id)
+	{
+		if (const auto formID = std::get_if<RE::FormID>(&a_id)) {
+			return RE::TESForm::LookupByID<RE::TESObjectANIO>(*formID);
+		}
+
+		const auto&                     ids = std::get<FormIDSet>(a_id);
+		std::vector<RE::TESObjectANIO*> targets;
+		targets.reserve(ids.size());
+		for (const auto id : ids) {
+			if (const auto anio = RE::TESForm::LookupByID<RE::TESObjectANIO>(id)) {
+				targets.push_back(anio);
+			}
+		}
+		return targets;
+	}
+
+	SwapAnioData::SwapAnioData(const FormIDOrSet& a_id, const Input& a_input) :
+		targets(make_targets(a_id)),
 		chance(a_input.chance),
-		entryHash(a_input.GenerateHash()),
-		record(a_input.record),
-		path(a_input.path)
+		entryHash(a_input.GenerateHash())
+	{}
+
+	SwapAnioData::SwapAnioData(const SwapAnioData& a_other, RE::FormID a_id) :
+		targets(RE::TESForm::LookupByID<RE::TESObjectANIO>(a_id)),
+		chance(a_other.chance),
+		entryHash(a_other.entryHash),
+		fileIndex(a_other.fileIndex),
+		recordIndex(a_other.recordIndex)
 	{}
 
 	RE::TESObjectANIO* SwapAnioData::GetSwapAnio(const RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject) const
 	{
-		RE::TESObjectANIO* anio = nullptr;
-
 		AOS_RNG rng(chance);
 		if (!chance.PassedChance(rng, a_actor, a_animObject, entryHash)) {
-			return anio;
+			return nullptr;
 		}
 
-		if (const auto formID = std::get_if<RE::FormID>(&formIDSet); formID) {
-			anio = RE::TESForm::LookupByID<RE::TESObjectANIO>(*formID);
-		} else {
-			if (auto& set = std::get<FormIDSet>(formIDSet); !set.empty()) {  // return random element from set
-				rng.Seed(a_actor, a_animObject, entryHash);
-				anio = RE::TESForm::LookupByID<RE::TESObjectANIO>(set[rng.Generate<std::size_t>(0, set.size() - 1)]);
-			}
+		if (const auto target = std::get_if<RE::TESObjectANIO*>(&targets)) {
+			return *target;
 		}
 
-		return anio;
+		if (const auto& set = std::get<std::vector<RE::TESObjectANIO*>>(targets); !set.empty()) {  // return random element from set
+			rng.Seed(a_actor, a_animObject, entryHash);
+			return set[rng.Generate<std::size_t>(0, set.size() - 1)];
+		}
+
+		return nullptr;
 	}
 
-	void SwapAnioData::GetForms(const ConfigPath& a_path, const std::string& a_str, std::function<void(RE::FormID, SwapAnioData&)> a_func)
+	void SwapAnioData::GetForms(const std::string& a_str, std::function<void(RE::FormID, SwapAnioData&&)> a_func)
 	{
 		constexpr auto swap_empty = [](const FormIDOrSet& a_set) {
 			if (const auto formID = std::get_if<RE::FormID>(&a_set); formID) {
@@ -56,14 +74,12 @@ namespace AnimObjectSwap
 			return;
 		}
 
-		RNGParams chance(formPair.size() > 2 ? formPair[2] : std::string{});
+		const RNGParams chance(formPair.size() > 2 ? formPair[2] : std::string{});
+		const Input     input{ chance, a_str };
 
 		if (const auto baseFormID = util::GetANIOFormID(formPair[0]); baseFormID != 0) {
 			if (const auto swapFormID = util::GetSwapFormID(formPair[1]); !swap_empty(swapFormID)) {
-				const Input  input(chance, a_str, a_path);
-				SwapAnioData swapAnioData(swapFormID, input);
-
-				a_func(baseFormID, swapAnioData);
+				a_func(baseFormID, SwapAnioData(swapFormID, input));
 			} else {
 				REX::ERROR("\t\t\t\tfail : [{}] (SWAP formID not found or not an AnimObject)", a_str);
 			}
@@ -71,24 +87,20 @@ namespace AnimObjectSwap
 			if (auto swapFormIDs = util::GetANIOFormIDOrderedSet(formPair[1]); !swapFormIDs.empty()) {
 				// assign each baseFormID the same swapFormID
 				if (swapFormIDs.size() == 1) {
-					const Input input(chance, a_str, a_path);
-
-					const auto swapFormID = *swapFormIDs.begin();
-					for (auto itBaseFormID : baseFormIDs) {
-						SwapAnioData swapAnioData(swapFormID, input);
-						a_func(itBaseFormID, swapAnioData);
+					const SwapAnioData swapAnioData(*swapFormIDs.begin(), input);
+					for (const auto itBaseFormID : baseFormIDs) {
+						a_func(itBaseFormID, SwapAnioData(swapAnioData));
 					}
 					// randomly assign each baseFormID to a unique swapFormID
 				} else if (swapFormIDs.size() >= baseFormIDs.size()) {
-					const Input input(chance, a_str, a_path);
+					const SwapAnioData objectData(FormIDSet{}, input);
 
-					auto rng = AOS_RNG(chance, input.GenerateHash());
-					for (auto itBaseFormID : baseFormIDs) {
+					auto rng = AOS_RNG(chance, objectData.entryHash);
+					for (const auto itBaseFormID : baseFormIDs) {
 						const auto setEnd = std::distance(swapFormIDs.begin(), swapFormIDs.end()) - 1;
 						const auto randIt = rng.Generate<std::int64_t>(0, setEnd);
 						if (auto swapFormID = swapFormIDs.extract(*std::next(swapFormIDs.begin(), randIt))) {
-							SwapAnioData swapAnioData(swapFormID.value(), input);
-							a_func(itBaseFormID, swapAnioData);
+							a_func(itBaseFormID, SwapAnioData(objectData, swapFormID.value()));
 						}
 					}
 				} else {

@@ -14,8 +14,9 @@ struct RNGBase
 {
 	RNGBase() = default;
 
-	CHANCE_TYPE   type{ CHANCE_TYPE::kRandom };
 	std::uint64_t seed{ 0 };
+	CHANCE_TYPE   type{ CHANCE_TYPE::kRandom };
+	float         chanceValue{ 100.0f }; // only used by RNGParams
 };
 
 struct AOS_RNG : RNGBase
@@ -28,6 +29,10 @@ struct AOS_RNG : RNGBase
 	template <class T>
 	T Generate(T a_min, T a_max)
 	{
+		if (!rng) {
+			rng.emplace(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+		}
+
 		if constexpr (std::is_integral_v<T>) {
 			return std::uniform_int_distribution<T>(a_min, a_max)(*rng);
 		} else {
@@ -46,8 +51,7 @@ struct RNGParams : RNGBase
 	RNGParams() = default;
 	explicit RNGParams(const std::string& a_str);
 
-	bool PassedChance(AOS_RNG& a_rng, const RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject, std::uint64_t a_entryHash) const;
+	operator float() const { return chanceValue; }
 
-	// members
-	float chanceValue{ 100.0f };
+	bool PassedChance(AOS_RNG& a_rng, const RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject, std::uint64_t a_entryHash) const;
 };

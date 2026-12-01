@@ -42,12 +42,28 @@ namespace AnimObjectSwap
 
 		std::visit(overload{
 					   [&](RE::TESForm* a_form) {
-						   if (a_form->Is(RE::FormType::FormList)) {
-							   cost += 30;
-						   } else if (a_form->Is(RE::FormType::Keyword) || a_form->IsInventoryObject()) {
+						   switch (a_form->GetFormType()) {
+						   case RE::FormType::Cell:
+						   case RE::FormType::NPC:
+						   case RE::FormType::Race:
+							   cost += 5;
+							   break;
+						   case RE::FormType::Faction:
+						   case RE::FormType::Spell:
+							   cost += 15;
+							   break;
+						   case RE::FormType::Location:
 							   cost += 20;
-						   } else {
-							   cost += 10;
+							   break;
+						   case RE::FormType::Keyword:
+							   cost += 25;
+							   break;
+						   case RE::FormType::FormList:
+							   cost += 45;
+							   break;
+						   default:
+							   cost += a_form->IsInventoryObject() ? 25 : 10;
+							   break;
 						   }
 					   },
 					   [&](RE::FormID) { cost += 20; },
@@ -152,6 +168,14 @@ namespace AnimObjectSwap
 		return *editorID;
 	}
 
+	RE::BGSLocation* ConditionalInput::GetCurrentLocation() const
+	{
+		if (!location) {
+			location = actor->GetCurrentLocation();
+		}
+		return *location;
+	}
+
 	const Set<RE::TESBoundObject*>& ConditionalInput::GetInventory() const
 	{
 		if (!inventory) {
@@ -226,8 +250,9 @@ namespace AnimObjectSwap
 				}
 			case RE::FormType::Location:
 				{
-					const auto location = a_form->As<RE::BGSLocation>();
-					return currentLocation && (currentLocation == location || currentLocation->IsParent(location));
+					const auto formLocation = a_form->As<RE::BGSLocation>();
+					const auto currentLocation = GetCurrentLocation();
+					return currentLocation && (currentLocation == formLocation || currentLocation->IsParent(formLocation));
 				}
 			case RE::FormType::Cell:
 				return currentCell == a_form;
@@ -277,7 +302,7 @@ namespace AnimObjectSwap
 		if (actor->HasKeywordString(a_string)) {
 			return true;
 		}
-		if (currentCell && currentCell->GetFormEditorID() == a_string) {
+		if (currentCell && REX::STR::IEQUALS(currentCell->GetFormEditorID(), a_string)) {
 			return true;
 		}
 		// inventory item keyword
@@ -315,17 +340,27 @@ namespace AnimObjectSwap
 			});
 		}
 		if (actorbase) {
-			if (actorbase->ContainsKeyword(a_string) || std::ranges::any_of(GetActorBases(), [&](const auto& npc) { return npc.contains(a_string); })) {
+			if (util::ContainsKeywordString(actorbase, a_string)) {
+				return true;
+			}
+			if (const auto race = actorbase->GetRace(); race && util::ContainsKeywordString(race, a_string)) {
+				return true;
+			}
+			if (std::ranges::any_of(GetActorBases(), [&](const auto& npc) { return npc.contains(a_string); })) {
 				return true;
 			}
 		}
 		if (currentCell && REX::STR::ICONTAINS(currentCell->GetFormEditorID(), a_string)) {
 			return true;
 		}
-		return std::ranges::any_of(GetInventory(), [&](const auto& object) {
-			if (const auto keywordForm = object->template As<RE::BGSKeywordForm>(); keywordForm && keywordForm->ContainsKeywordString(a_string)) {
-				return true;
-			}
+
+		const auto& items = GetInventory();
+		if (std::ranges::any_of(items, [&](const auto& object) {
+				return util::ContainsKeywordString(object->template As<RE::BGSKeywordForm>(), a_string);
+			})) {
+			return true;
+		}
+		return std::ranges::any_of(items, [&](const auto& object) {
 			return REX::STR::ICONTAINS(editorID::get_editorID(object), a_string);
 		});
 	}

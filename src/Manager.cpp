@@ -2,6 +2,31 @@
 
 namespace AnimObjectSwap
 {
+	struct detail
+	{
+		template <class T>
+		static void sort_entries(std::vector<T>& a_vec)
+		{
+			std::ranges::stable_sort(a_vec, std::ranges::greater{}, &SwapAnioData::fileIndex);
+			a_vec.shrink_to_fit();
+		}
+
+		template <class T>
+		static void sort_entries(ConditionalData<T>& a_map)
+		{
+			a_map.sort([](const auto& a_lhs, const auto& a_rhs) {
+				return a_lhs.first->fileIndex > a_rhs.first->fileIndex;
+			});
+			a_map.shrink_to_fit();
+		}
+	};
+
+	void AnioEntries::Sort()
+	{
+		detail::sort_entries(conditionalSwaps);
+		detail::sort_entries(swaps);
+	}
+
 	void Manager::LoadForms()
 	{
 		REX::INFO("{:*^30}", "INI");
@@ -12,14 +37,15 @@ namespace AnimObjectSwap
 			if (ShowOldFolderWarning("AnimObject Swapper", "AnimObjectSwapper", "_ANIO")) {
 				return;
 			}
-			
+
 			REX::WARN("No .ini files with _ANIO suffix were found within Data/AnimObjectSwapper folder, aborting...");
 			return;
 		}
 
 		REX::INFO("{} matching inis found...", configs.size());
 
-		std::uint32_t fileIndex = 0;
+		std::uint32_t            fileIndex = 0;
+		std::vector<std::string> records{}; // store non conditional swaps for conflict logging
 
 		for (auto& path : configs) {
 			fileIndex++;
@@ -35,8 +61,6 @@ namespace AnimObjectSwap
 				REX::ERROR("\tcouldn't read INI");
 				continue;
 			}
-
-			const auto configPath = std::make_shared<std::string>(path);
 
 			CSimpleIniA::TNamesDepend sections;
 			ini.GetAllSections(sections);
@@ -59,103 +83,126 @@ namespace AnimObjectSwap
 
 					REX::INFO("\treading [{}] : {} conditions", section, conditions.size());
 
-					auto processedConditions = std::make_shared<const ConditionFilters>(
+					const auto processedConditions = std::make_shared<const ConditionFilters>(
 						conditions,
 						splitSection.size() > 2 ? splitSection[2] : std::string{},  // traits
 						fileIndex);
 
 					REX::INFO("\t\t\t{} anim object swaps found", values.size());
 					for (const auto& key : values) {
-						SwapAnioData::GetForms(configPath, key.pItem, [&](const RE::FormID a_baseID, SwapAnioData& a_swapData) {
-							swapAnimObjectsConditional[a_baseID][processedConditions].emplace_back(a_swapData);
+						SwapAnioData::GetForms(key.pItem, [&](const RE::FormID a_baseID, SwapAnioData&& a_swapData) {
+							a_swapData.fileIndex = fileIndex;
+							entryMap[a_baseID].conditionalSwaps[processedConditions].push_back(std::move(a_swapData));
 						});
 					}
 				} else {
 					REX::INFO("\treading [{}]", section);
 					REX::INFO("\t\t\t{} anim object swaps found", values.size());
 					for (const auto& key : values) {
-						SwapAnioData::GetForms(configPath, key.pItem, [&](const RE::FormID a_baseID, SwapAnioData& a_swapData) {
+						const auto  recordIndex = static_cast<std::uint32_t>(records.size());
+						const auto& record = records.emplace_back(key.pItem);
+						SwapAnioData::GetForms(record, [&](const RE::FormID a_baseID, SwapAnioData&& a_swapData) {
 							a_swapData.fileIndex = fileIndex;
-							swapAnimObjects[a_baseID].emplace_back(a_swapData);
+							a_swapData.recordIndex = recordIndex;
+							entryMap[a_baseID].swaps.push_back(std::move(a_swapData));
 						});
 					}
 				}
 			}
 		}
 
-		// sort normal AND conditional map so entries are evaluated top to bottom
-		for (auto& swapDataVec : swapAnimObjects | std::views::values) {
-			std::ranges::stable_sort(swapDataVec, [](const auto& a_lhs, const auto& a_rhs) {
-				return a_lhs.fileIndex > a_rhs.fileIndex;
-			});
-		}
+		util::ClearFileCache();
 
-		for (auto& conditionalMap : swapAnimObjectsConditional | std::views::values) {
-			conditionalMap.sort([](const auto& a_lhs, const auto& a_rhs) {
-				return a_lhs.first->fileIndex > a_rhs.first->fileIndex;
-			});
+		for (auto& entries : entryMap | std::views::values) {
+			entries.Sort();
 		}
 
 		REX::INFO("{:*^30}", "RESULT");
-
-		REX::INFO("{} anim object swaps", swapAnimObjects.size());
-		for (auto& [baseID, swapDataVec] : swapAnimObjects) {
-			auto base = RE::TESForm::LookupByID<RE::TESObjectANIO>(baseID);
-			REX::INFO("\t{} [{:X}] : {} swaps", base->GetFormEditorID(), base->GetFormID(), swapDataVec.size());
-		}
-
-		REX::INFO("{} conditional anim object swaps", swapAnimObjectsConditional.size());
-		for (auto& [baseID, swapDataMap] : swapAnimObjectsConditional) {
-			auto base = RE::TESForm::LookupByID<RE::TESObjectANIO>(baseID);
-			
-			std::size_t size = 0;
-			for (const auto& swapDataVec : swapDataMap | std::views::values) {
-				size += swapDataVec.size();
-			}
-
-			REX::INFO("\t{} [{:X}] : {} swaps", base->GetFormEditorID(), base->GetFormID(), size);
-		}
+		LogResults();
 
 		REX::INFO("{:*^30}", "CONFLICTS");
+		LogConflicts(configs, records);
 
+		REX::INFO("{:*^30}", "END");
+	}
+
+	void Manager::LogResults() const
+	{
+		const auto log_entry = [](RE::FormID a_baseID, std::size_t a_count) {
+			if (const auto base = RE::TESForm::LookupByID<RE::TESObjectANIO>(a_baseID)) {
+				REX::INFO("\t{} [{:X}] : {} swaps", base->GetFormEditorID(), a_baseID, a_count);
+			} else {
+				REX::INFO("\t[{:X}] : {} swaps", a_baseID, a_count);
+			}
+		};
+
+		const auto swapCount = std::ranges::count_if(entryMap | std::views::values, [](const auto& a_entries) { return !a_entries.swaps.empty(); });
+		REX::INFO("{} anim object swaps", swapCount);
+		for (const auto& [baseID, entries] : entryMap) {
+			if (!entries.swaps.empty()) {
+				log_entry(baseID, entries.swaps.size());
+			}
+		}
+
+		const auto conditionalCount = std::ranges::count_if(entryMap | std::views::values, [](const auto& a_entries) { return !a_entries.conditionalSwaps.empty(); });
+		REX::INFO("{} conditional anim object swaps", conditionalCount);
+		for (const auto& [baseID, entries] : entryMap) {
+			if (!entries.conditionalSwaps.empty()) {
+				std::size_t size = 0;
+				for (const auto& swapDataVec : entries.conditionalSwaps | std::views::values) {
+					size += swapDataVec.size();
+				}
+				log_entry(baseID, size);
+			}
+		}
+	}
+
+	void Manager::LogConflicts(const std::vector<std::string>& a_configs, const std::vector<std::string>& a_records) const
+	{
 		bool hasConflicts = false;
-		if (!swapAnimObjects.empty()) {
-			for (auto& swapDataVec : swapAnimObjects | std::views::values) {
-				if (swapDataVec.size() > 1) {
-					const auto& winningRecord = swapDataVec.front();
-					if (winningRecord.chance.chanceValue != 100) {  // ignore if winning record is randomized
-						continue;
-					}
-					hasConflicts = true;
-					auto winningForm = REX::STR::SPLIT(winningRecord.record, "|");
-					REX::WARN("\t{}", winningForm[0]);
-					REX::WARN("\t\twinning swap : {} ({})", winningForm[1], *winningRecord.path);
-					REX::WARN("\t\t{} conflicts", swapDataVec.size() - 1);
-					for (auto it = swapDataVec.begin() + 1; it != swapDataVec.end(); ++it) {
-						auto losingRecord = it->record.substr(it->record.find('|') + 1);
-						REX::WARN("\t\t\t{} ({})", losingRecord, *it->path);
-					}
+
+		for (const auto& entries : entryMap | std::views::values) {
+			const auto& swapDataVec = entries.swaps;
+			if (swapDataVec.size() > 1) {
+				const auto& winningRecord = swapDataVec.front();
+				if (winningRecord.chance != 100) {  // ignore if winning record is randomized
+					continue;
+				}
+				hasConflicts = true;
+				const auto winningForm = REX::STR::SPLIT(a_records[winningRecord.recordIndex], "|");
+				REX::WARN("\t{}", winningForm[0]);
+				REX::WARN("\t\twinning swap : {} ({})", winningForm[1], a_configs[winningRecord.fileIndex - 1]);
+				REX::WARN("\t\t{} conflicts", swapDataVec.size() - 1);
+				for (auto it = swapDataVec.begin() + 1; it != swapDataVec.end(); ++it) {
+					const auto& losingLine = a_records[it->recordIndex];
+					REX::WARN("\t\t\t{} ({})", losingLine.substr(losingLine.find('|') + 1), a_configs[it->fileIndex - 1]);
 				}
 			}
 		}
+
 		if (!hasConflicts) {
 			REX::INFO("\tNo conflicts found");
 		} else {
 			RE::ConsoleLog::GetSingleton()->Print("[AOS] Conflicts found, check po3_AnimObjectSwapper.log in %s for more info\n", SKSE::log::log_directory()->string().c_str());
 		}
-
-		REX::INFO("{:*^30}", "END");
 	}
 
-	RE::TESObjectANIO* Manager::GetSwappedAnimObjectConditional(RE::Actor* a_actor, const RE::TESObjectANIO* a_animObject) const
+	RE::TESObjectANIO* Manager::GetSwappedAnimObject(RE::TESObjectREFR* a_user, RE::TESObjectANIO* a_animObject) const
 	{
-		if (const auto it = swapAnimObjectsConditional.find(a_animObject->GetFormID()); it != swapAnimObjectsConditional.end()) {
-			ConditionalInput input(a_actor);
+		const auto it = entryMap.find(a_animObject->GetFormID());
+		if (it == entryMap.end()) {
+			return a_animObject;
+		}
 
-			for (auto& [filters, swapDataVec] : it->second) {
+		const auto& entries = it->second;
+		const auto  actor = a_user ? a_user->As<RE::Actor>() : nullptr;
+
+		if (actor && !entries.conditionalSwaps.empty()) {
+			const ConditionalInput input(actor);
+			for (const auto& [filters, swapDataVec] : entries.conditionalSwaps) {
 				if (input.IsValid(*filters)) {
-					for (auto& swapData : swapDataVec) {
-						if (const auto swapAnio = swapData.GetSwapAnio(a_actor, a_animObject)) {
+					for (const auto& swapData : swapDataVec) {
+						if (const auto swapAnio = swapData.GetSwapAnio(actor, a_animObject)) {
 							return swapAnio;
 						}
 					}
@@ -163,24 +210,9 @@ namespace AnimObjectSwap
 			}
 		}
 
-		return nullptr;
-	}
-
-	RE::TESObjectANIO* Manager::GetSwappedAnimObject(RE::TESObjectREFR* a_user, RE::TESObjectANIO* a_animObject)
-	{
-		const auto actor = a_user ? a_user->As<RE::Actor>() : nullptr;
-
-		if (actor) {
-			if (const auto swapAnio = GetSwappedAnimObjectConditional(actor, a_animObject)) {
+		for (const auto& swapData : entries.swaps) {
+			if (const auto swapAnio = swapData.GetSwapAnio(actor, a_animObject)) {
 				return swapAnio;
-			}
-		}
-
-		if (const auto it = swapAnimObjects.find(a_animObject->GetFormID()); it != swapAnimObjects.end()) {
-			for (auto& swapData : it->second) {
-				if (const auto swapAnio = swapData.GetSwapAnio(actor, a_animObject)) {
-					return swapAnio;
-				}
 			}
 		}
 

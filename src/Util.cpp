@@ -8,11 +8,37 @@ namespace util
 
 		static const boost::regex slashPattern(R"(/+|\\+)");
 		static const boost::regex leadingSlashPattern(R"(^\\+)");
-		static const boost::regex meshesPattern(R"(.*?[^\s]meshes\\|^meshes\\)", boost::regex::icase);
+		static const boost::regex meshesPattern(R"(.*?[^\s]meshes\\|^meshes\\)");
 
 		a_string = boost::regex_replace(a_string, slashPattern, R"(\)");
 		a_string = boost::regex_replace(a_string, leadingSlashPattern, "");
 		a_string = boost::regex_replace(a_string, meshesPattern, "");
+	}
+
+	static StringMap<const RE::TESFile*> fileCache;
+	
+	RE::FormID LookupFormID(RE::FormID a_rawFormID, std::string_view a_modName)
+	{
+		auto [it, result] = fileCache.try_emplace(a_modName, nullptr);
+		if (result) {
+			it->second = RE::TESDataHandler::GetSingleton()->LookupModByName(a_modName);
+		}
+
+		const auto file = it->second;
+		if (!file || file->compileIndex == 0xFF) {
+			return 0;
+		}
+
+		RE::FormID formID = file->compileIndex << (3 * 8);
+		formID += file->smallFileCompileIndex << ((1 * 8) + 4);
+		formID += a_rawFormID & (file->IsLight() ? 0xFFF : 0xFFFFFF);
+
+		return formID;
+	}
+
+	void ClearFileCache()
+	{
+		free_container(fileCache);
 	}
 
 	std::pair<RE::FormID, RE::TESForm*> GetFormWithID(const std::string& a_str, bool a_resolveForm)
@@ -24,9 +50,9 @@ namespace util
 			const auto& modName = splitID[1];
 			if (g_mergeMapperInterface) {
 				const auto [mergedModName, mergedFormID] = g_mergeMapperInterface->GetNewFormID(modName.c_str(), formID);
-				resolvedID = RE::TESDataHandler::GetSingleton()->LookupFormID(mergedFormID, mergedModName);
+				resolvedID = LookupFormID(mergedFormID, mergedModName);
 			} else {
-				resolvedID = RE::TESDataHandler::GetSingleton()->LookupFormID(formID, modName);
+				resolvedID = LookupFormID(formID, modName);
 			}
 
 			return { resolvedID, (a_resolveForm && resolvedID != 0) ? RE::TESForm::LookupByID(resolvedID) : nullptr };
@@ -104,5 +130,20 @@ namespace util
 			}
 		}
 		return locOrCell;
+	}
+
+	bool ContainsKeywordString(const RE::BGSKeywordForm* a_keywordForm, std::string_view a_str)
+	{
+		if (!a_keywordForm) {
+			return false;
+		}
+		bool result = false;
+		a_keywordForm->ForEachKeyword([&](RE::BGSKeyword* a_keyword) {
+			if (result = a_keyword && icontains_fast(a_keyword->formEditorID, a_str); result) {
+				return RE::BSContainer::ForEachResult::kStop;
+			}
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+		return result;
 	}
 }
