@@ -88,6 +88,7 @@ namespace AnimObjectSwap
 			mutable std::optional<std::string> editorID{};
 		};
 
+		[[nodiscard]] std::string_view                GetCurrentCellEDID() const;
 		[[nodiscard]] RE::BGSLocation*                GetCurrentLocation() const;
 		[[nodiscard]] const Set<RE::TESBoundObject*>& GetInventory() const;
 		[[nodiscard]] const std::vector<NPC>&         GetActorBases() const;
@@ -97,6 +98,7 @@ namespace AnimObjectSwap
 		RE::TESNPC*        actorbase;
 		RE::TESObjectCELL* currentCell;
 
+		mutable std::optional<std::string_view>         cellEDID{};
 		mutable std::optional<RE::BGSLocation*>         location{};
 		mutable std::optional<Set<RE::TESBoundObject*>> inventory{};
 		mutable std::vector<NPC>                        actorbases{};

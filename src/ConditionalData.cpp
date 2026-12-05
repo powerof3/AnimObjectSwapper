@@ -90,7 +90,7 @@ namespace AnimObjectSwap
 			a_entry.erase(0, 1);  // Guard
 		}
 
-		const auto isModelPath = REX::STR::ICONTAINS(a_entry, ".nif") || a_entry.contains('\\') || a_entry.contains('/');
+		const bool isModelPath = a_entry.contains(".nif") || a_entry.contains(".NIF") || a_entry.contains('\\') || a_entry.contains('/');
 		if (isModelPath) {
 			util::SanitizePath(a_entry);
 		}
@@ -135,14 +135,14 @@ namespace AnimObjectSwap
 					if (ALLEntry.empty()) {
 						continue;
 					}
-					group.emplace_back(FilterRule::FromEntry(ALLEntry));
+					group.emplace_back(FilterRule::FromEntry(std::move(ALLEntry)));
 				}
 				if (!group.empty()) {
 					ALL.emplace_back(std::move(group));
 				}
 			} else {
 				// A or *B or -C or -*D
-				ANY.emplace_back(FilterRule::FromEntry(condition));
+				ANY.emplace_back(FilterRule::FromEntry(std::move(condition)));
 			}
 		}
 
@@ -166,6 +166,14 @@ namespace AnimObjectSwap
 			}
 		}
 		return *editorID;
+	}
+
+	std::string_view ConditionalInput::GetCurrentCellEDID() const
+	{
+		if (!cellEDID) {
+			cellEDID = currentCell ? currentCell->GetFormEditorID() : std::string_view{};
+		}
+		return *cellEDID;
 	}
 
 	RE::BGSLocation* ConditionalInput::GetCurrentLocation() const
@@ -299,16 +307,15 @@ namespace AnimObjectSwap
 				return model && REX::STR::ICONTAINS(model->model, a_string);
 			});
 		}
-		if (actor->HasKeywordString(a_string)) {
+		if (actor->HasKeywordByEditorID(a_string)) {
 			return true;
 		}
-		if (currentCell && REX::STR::IEQUALS(currentCell->GetFormEditorID(), a_string)) {
+		if (currentCell && REX::STR::IEQUALS(GetCurrentCellEDID(), a_string)) {
 			return true;
 		}
 		// inventory item keyword
 		return std::ranges::any_of(GetInventory(), [&](const auto& object) {
-			const auto keywordForm = object->template As<RE::BGSKeywordForm>();
-			return keywordForm && keywordForm->HasKeywordString(a_string);
+			return object->HasKeywordByEditorID(a_string);
 		});
 	}
 
