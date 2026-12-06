@@ -84,7 +84,7 @@ namespace AnimObjectSwap
 					REX::INFO("\treading [{}] : {} conditions", section, conditions.size());
 
 					const auto processedConditions = std::make_shared<const ConditionFilters>(
-						conditions,
+						std::move(conditions),
 						splitSection.size() > 2 ? splitSection[2] : std::string{},  // traits
 						fileIndex);
 

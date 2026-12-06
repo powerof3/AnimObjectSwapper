@@ -95,16 +95,16 @@ namespace AnimObjectSwap
 			util::SanitizePath(a_entry);
 		}
 
-		return FilterRule(hasExcludeModifier, hasPartialModifier, a_entry, isModelPath);
+		return FilterRule(hasExcludeModifier, hasPartialModifier, std::move(a_entry), isModelPath);
 	}
 
-	FilterRule::FilterRule(const bool a_excludeModifier, const bool a_partialModifier, const std::string& a_value, bool a_isModelPath) :
+	FilterRule::FilterRule(const bool a_excludeModifier, const bool a_partialModifier, std::string a_value, bool a_isModelPath) :
 		excludeModifier(a_excludeModifier),
 		partialModifier(a_partialModifier),
 		isModelPath(a_isModelPath)
 	{
 		if (a_partialModifier || a_isModelPath) {
-			data = a_value;
+			data = std::move(a_value);
 			return;
 		}
 		if (const auto [processedID, form] = util::GetFormWithID(a_value, true); processedID != 0) {
@@ -115,11 +115,11 @@ namespace AnimObjectSwap
 			}
 		} else {
 			REX::ERROR("\t\tFilter [{}] INFO - unable to find form, treating filter as string", a_value);
-			data = a_value;
+			data = std::move(a_value);
 		}
 	}
 
-	ConditionFilters::ConditionFilters(std::vector<std::string>& a_conditions, const std::string& a_traits, std::uint32_t a_fileIndex) :
+	ConditionFilters::ConditionFilters(std::vector<std::string> a_conditions, const std::string& a_traits, std::uint32_t a_fileIndex) :
 		fileIndex(a_fileIndex)
 	{
 		for (auto& condition : a_conditions) {
