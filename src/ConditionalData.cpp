@@ -170,59 +170,63 @@ namespace AnimObjectSwap
 
 	std::string_view ConditionalInput::GetCurrentCellEDID() const
 	{
-		if (!cellEDID) {
+		if (!cacheCellEDID) {
 			cellEDID = currentCell ? currentCell->GetFormEditorID() : std::string_view{};
+			cacheCellEDID = true;
 		}
-		return *cellEDID;
+		return cellEDID;
 	}
 
 	RE::BGSLocation* ConditionalInput::GetCurrentLocation() const
 	{
-		if (!location) {
+		if (!cacheLocation) {
 			location = actor->GetCurrentLocation();
+			cacheLocation = true;
 		}
-		return *location;
+		return location;
 	}
 
 	const Set<RE::TESBoundObject*>& ConditionalInput::GetInventory() const
 	{
-		if (!inventory) {
-			Set<RE::TESBoundObject*> tempSet;
-			const auto               actorInventory = actor->GetInventory([](RE::TESBoundObject& a_object) {
+		if (!cacheInventory) {
+			const auto actorInventory = actor->GetInventory([](RE::TESBoundObject& a_object) {
 				return a_object.IsInventoryObject();
 			},
 				true);
-			tempSet.reserve(actorInventory.size());
+			inventory.reserve(actorInventory.size());
 			for (const auto& [object, data] : actorInventory) {
 				if (data.first <= 0) {
 					continue;
 				}
-				tempSet.emplace(object);
+				inventory.emplace(object);
 				if (const auto weapon = object->As<RE::TESObjectWEAP>(); weapon && weapon->templateWeapon) {
-					tempSet.emplace(weapon->templateWeapon);
+					inventory.emplace(weapon->templateWeapon);
 				}
 			}
-			inventory.emplace(std::move(tempSet));
+			cacheInventory = true;
 		}
-		return *inventory;
+		return inventory;
 	}
 
 	const std::vector<ConditionalInput::NPC>& ConditionalInput::GetActorBases() const
 	{
-		if (actorbases.empty() && actorbase) {
-			if (actorbase->baseTemplateForm) {
-				actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(actorbase->baseTemplateForm));
-			}
-			if (const auto extraLvlCreature = actor->extraList.GetByType<RE::ExtraLeveledCreature>()) {
-				if (const auto originalBase = extraLvlCreature->originalBase) {
-					actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(originalBase));
+		if (!cacheActorbases) {
+			if (actorbase) {
+				if (actorbase->baseTemplateForm) {
+					actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(actorbase->baseTemplateForm));
 				}
-				if (const auto templateBase = extraLvlCreature->templateBase) {
-					actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(templateBase));
+				if (const auto extraLvlCreature = actor->extraList.GetByType<RE::ExtraLeveledCreature>()) {
+					if (const auto originalBase = extraLvlCreature->originalBase) {
+						actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(originalBase));
+					}
+					if (const auto templateBase = extraLvlCreature->templateBase) {
+						actorbases.emplace_back(skyrim_cast<RE::TESNPC*>(templateBase));
+					}
+				} else {
+					actorbases.emplace_back(actorbase);
 				}
-			} else {
-				actorbases.emplace_back(actorbase);
 			}
+			cacheActorbases = true;
 		}
 		return actorbases;
 	}
@@ -307,7 +311,7 @@ namespace AnimObjectSwap
 				return model && REX::STR::ICONTAINS(model->model, a_string);
 			});
 		}
-		if (actor->HasKeywordByEditorID(a_string)) {
+		if (actorbase && actorbase->HasKeywordByEditorID(a_string)) {
 			return true;
 		}
 		if (currentCell && REX::STR::IEQUALS(GetCurrentCellEDID(), a_string)) {

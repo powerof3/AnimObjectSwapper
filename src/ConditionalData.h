@@ -98,9 +98,14 @@ namespace AnimObjectSwap
 		RE::TESNPC*        actorbase;
 		RE::TESObjectCELL* currentCell;
 
-		mutable std::optional<std::string_view>         cellEDID{};
-		mutable std::optional<RE::BGSLocation*>         location{};
-		mutable std::optional<Set<RE::TESBoundObject*>> inventory{};
-		mutable std::vector<NPC>                        actorbases{};
+		mutable std::string_view         cellEDID{};
+		mutable RE::BGSLocation*         location{};
+		mutable Set<RE::TESBoundObject*> inventory{};
+		mutable std::vector<NPC>         actorbases{};
+
+		mutable bool cacheCellEDID{ false };
+		mutable bool cacheLocation{ false };
+		mutable bool cacheInventory{ false };
+		mutable bool cacheActorbases{ false };
 	};
 }

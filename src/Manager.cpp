@@ -37,7 +37,6 @@ namespace AnimObjectSwap
 			if (ShowOldFolderWarning("AnimObject Swapper", "AnimObjectSwapper", "_ANIO")) {
 				return;
 			}
-
 			REX::WARN("No .ini files with _ANIO suffix were found in Data\\AnimObjectSwapper folder, aborting...");
 			return;
 		}
