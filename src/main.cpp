@@ -23,7 +23,13 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_message)
 		}
 		break;
 	case SKSE::MessagingInterface::kDataLoaded:
-		AnimObjectSwap::Manager::GetSingleton()->LoadForms();
+		{
+			REX::FTimer timer;
+			timer.Start();
+			AnimObjectSwap::Manager::GetSingleton()->LoadForms();
+			timer.Stop();
+			REX::INFO("Parsing anim object swaps took {}", timer.GetDurationStringMin());
+		}
 		break;
 	default:
 		break;

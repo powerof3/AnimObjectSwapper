@@ -81,7 +81,7 @@ namespace util
 
 	FormIDOrSet GetSwapFormID(const std::string& a_str)
 	{
-		if (a_str.contains(",")) {
+		if (a_str.contains(',')) {
 			FormIDSet  set;
 			const auto IDStrs = REX::STR::SPLIT(a_str, ",");
 			set.reserve(IDStrs.size());
@@ -104,7 +104,7 @@ namespace util
 	FormIDOrderedSet GetANIOFormIDOrderedSet(const std::string& a_str)
 	{
 		FormIDOrderedSet set;
-		if (a_str.contains(",")) {
+		if (a_str.contains(',')) {
 			const auto IDStrs = REX::STR::SPLIT(a_str, ",");
 			for (auto& IDStr : IDStrs) {
 				if (auto formID = GetANIOFormID(IDStr); formID != 0) {

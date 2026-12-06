@@ -161,8 +161,8 @@ namespace AnimObjectSwap
 	{
 		bool hasConflicts = false;
 
-		for (const auto& entries : entryMap | std::views::values) {
-			const auto& swapDataVec = entries.swaps;
+		for (const auto& [conditionalSwaps, swaps] : entryMap | std::views::values) {
+			const auto& swapDataVec = swaps;
 			if (swapDataVec.size() > 1) {
 				const auto& winningRecord = swapDataVec.front();
 				if (winningRecord.chance != 100) {  // ignore if winning record is randomized
@@ -194,12 +194,12 @@ namespace AnimObjectSwap
 			return a_animObject;
 		}
 
-		const auto& entries = it->second;
+		const auto& [conditionalSwaps, swaps] = it->second;
 		const auto  actor = a_user ? a_user->As<RE::Actor>() : nullptr;
 
-		if (actor && !entries.conditionalSwaps.empty()) {
+		if (actor && !conditionalSwaps.empty()) {
 			const ConditionalInput input(actor);
-			for (const auto& [filters, swapDataVec] : entries.conditionalSwaps) {
+			for (const auto& [filters, swapDataVec] : conditionalSwaps) {
 				if (input.IsValid(*filters)) {
 					for (const auto& swapData : swapDataVec) {
 						if (const auto swapAnio = swapData.GetSwapAnio(actor, a_animObject)) {
@@ -210,7 +210,7 @@ namespace AnimObjectSwap
 			}
 		}
 
-		for (const auto& swapData : entries.swaps) {
+		for (const auto& swapData : swaps) {
 			if (const auto swapAnio = swapData.GetSwapAnio(actor, a_animObject)) {
 				return swapAnio;
 			}

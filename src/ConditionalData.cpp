@@ -357,7 +357,7 @@ namespace AnimObjectSwap
 				return true;
 			}
 		}
-		if (currentCell && REX::STR::ICONTAINS(currentCell->GetFormEditorID(), a_string)) {
+		if (currentCell && REX::STR::ICONTAINS(GetCurrentCellEDID(), a_string)) {
 			return true;
 		}
 
